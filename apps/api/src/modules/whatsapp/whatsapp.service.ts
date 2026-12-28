@@ -33,21 +33,12 @@ export class WhatsappService {
     );
   }
 
-  private async getNotificationPhones(userPhone?: string | null): Promise<string[]> {
-    const configuredPhones = this.parsePhoneList(
+  // Only phones listed in WA_NOTIFICATION_PHONES get reminders or may send commands.
+  // An empty list disables both.
+  private getAllowedPhones(): string[] {
+    return this.parsePhoneList(
       process.env.WA_NOTIFICATION_PHONES || process.env.WA_NOTIFICATION_PHONE,
     );
-    if (configuredPhones.length > 0) {
-      return configuredPhones;
-    }
-
-    const defaultPhones = ['6281288092766', '6287700288297'];
-    const normalizedUserPhone = this.normalizePhone(userPhone || '');
-    if (normalizedUserPhone && !defaultPhones.includes(normalizedUserPhone)) {
-      return Array.from(new Set([normalizedUserPhone, ...defaultPhones]));
-    }
-
-    return defaultPhones;
   }
 
   private normalizeStoredRupiahAmount(amount: number): number {
@@ -149,6 +140,11 @@ export class WhatsappService {
     const knownCommands = ['help', 'menu', 'start', 'saldo', 'fin', 'overview', 'cicilan', 'hariini', 'pengeluaran', 'kategori', 'cat', 'dompet', 'rekening', 'riwayat', 'transaksi', 'history', 'hapus', 'delete', 'edit', 'ubah', 'tambah'];
     const isCommand = rawText.startsWith('!') || rawText.startsWith('/') || knownCommands.some((cmd) => lower.startsWith(cmd));
     if (!isCommand) return;
+
+    if (!this.getAllowedPhones().includes(this.normalizePhone(from))) {
+      this.logger.warn('Ignoring WA finance command from a phone that is not in WA_NOTIFICATION_PHONES');
+      return;
+    }
 
     this.logger.log(`Processing WA Finance Bot Command from ${from} (${pushName}): ${rawText}`);
     const userId = await this.getPrimaryUserId(from);
@@ -1116,7 +1112,7 @@ ${type === TransactionType.EXPENSE ? '💸' : '💰'} *Tipe*: ${type === Transac
     let sentCount = 0;
     for (const payment of pendingPayments) {
       const user = payment.installment.user;
-      const phones = await this.getNotificationPhones(user?.phone);
+      const phones = this.getAllowedPhones();
       if (phones.length === 0) continue;
 
       const dueDateStr = new Date(payment.dueDate).toLocaleDateString('id-ID', {
